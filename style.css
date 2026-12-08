@@ -51,7 +51,7 @@ html, body {
 }
 
 #hint {
-  position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 22px);
+  position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 78px);
   text-align: center; font-size: 15px; opacity: .85; pointer-events: none;
   text-shadow: 0 1px 6px rgba(0, 0, 0, .5); animation: bob 1.6s ease-in-out infinite;
   transition: opacity .6s;
@@ -79,7 +79,7 @@ html, body {
 }
 
 #newpack {
-  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 28px); transform: translateX(-50%);
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 84px); transform: translateX(-50%);
   padding: 14px 26px; border-radius: 999px; border: 0; font-size: 17px; font-weight: 700;
   background: #fff; color: #b3001b; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); z-index: 5;
 }
@@ -105,3 +105,12 @@ dialog button {
 dialog .row { display: flex; gap: 8px; }
 dialog .row button { margin-top: 0; font-size: 14px; background: rgba(255, 255, 255, .14); color: #fff; }
 dialog .row .danger { color: #ff8080; }
+
+#skinBtn {
+  position: fixed; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 5;
+  padding: 11px 16px; border-radius: 999px; border: 0; font-size: 14px; font-weight: 800;
+  color: #fff; background: rgba(0, 0, 0, .35); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
+}
+#skinBtn.ice { background: linear-gradient(135deg, #bfe9fb, #6cc4ee); color: #173a66; }
+#skinBtn.ice::before { content: '🐧 '; }

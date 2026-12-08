@@ -1,11 +1,12 @@
 import * as THREE from './vendor/three.module.min.js';
 import { CONFIG } from './config.js';
 import { startSky } from './sky.js';
+import { iceJackSkin } from './skins.js';
 
 /* ───────────── 상태 저장 ───────────── */
 const KEY = 'qs-state-v1';
 const state = Object.assign(
-  { name: '', topic: CONFIG.ntfyTopic, pulled: 0, log: [], pending: [] },
+  { name: '', topic: CONFIG.ntfyTopic, pulled: 0, log: [], pending: [], skin: 'default' },
   JSON.parse(localStorage.getItem(KEY) || '{}'),
 );
 const save = () => localStorage.setItem(KEY, JSON.stringify(state));
@@ -197,7 +198,7 @@ wall(T, PH, PD - 2 * T, [mPaperIn, mSide, mRed, mRed, mRed, mRed], -PW / 2 + T /
 wall(PW, T, PD, mRed, 0, T / 2, 0);
 // 안쪽 칼라(금박 프레임)
 const CI = 0.05;
-wall(PW - 2 * T - 0.02, 2.2, 0.03, mFoil, 0, PH - 0.55, PD / 2 - T - CI);
+wall(PW - 2 * T - 0.1, 2.2, 0.03, mFoil, 0, PH - 0.55, PD / 2 - T - 0.04);
 wall(0.03, 2.2, PD - 0.4, mFoil, PW / 2 - T - CI, PH - 0.55, 0.05);
 wall(0.03, 2.2, PD - 0.4, mFoil, -PW / 2 + T + CI, PH - 0.55, 0.05);
 // 뚜껑 (뒤쪽 경첩으로 열림)
@@ -229,6 +230,26 @@ const mFilterEnd = new THREE.MeshStandardMaterial({ color: 0xf1e8d4, roughness: 
 const mPaper = new THREE.MeshStandardMaterial({ map: texPaper, roughness: 0.75 });
 const mFilter = new THREE.MeshStandardMaterial({ map: texFilter, roughness: 0.6 });
 const mAsh = new THREE.MeshStandardMaterial({ color: 0x9a9690, roughness: 1 });
+
+/* ───────────── 스킨 ───────────── */
+const SKINS = {
+  default: () => ({ front: texFront, back: texBack, side: texSide, lid: texLid, filter: texFilter, filterEnd: null, body: CRIMSON, collar: 0xeedc98, collarMetal: 0.45 }),
+  icejack: () => iceJackSkin(canvasTex),
+};
+const skinCache = {};
+function applySkin(id) {
+  if (!SKINS[id]) id = 'default';
+  const s = (skinCache[id] ||= SKINS[id]());
+  mFront.map = s.front; mBack.map = s.back; mSide.map = s.side; mLid.map = s.lid; mFilter.map = s.filter;
+  mFilterEnd.map = s.filterEnd; mFilterEnd.color.set(s.filterEnd ? 0xffffff : 0xf1e8d4);
+  mRed.color.set(s.body);
+  mFoil.color.set(s.collar); mFoil.metalness = s.collarMetal;
+  for (const m of [mFront, mBack, mSide, mLid, mFilter, mFilterEnd, mRed, mFoil]) m.needsUpdate = true;
+  state.skin = id; save();
+  const btn = $('#skinBtn');
+  btn.textContent = id === 'icejack' ? '기본 담뱃갑' : '아프리카 아이스잭';
+  btn.classList.toggle('ice', id !== 'icejack');
+}
 
 function makeCig() {
   const g = new THREE.Group();
@@ -503,6 +524,11 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 /* ───────────── 첫 실행 · 설정 ───────────── */
+applySkin(state.skin);
+$('#skinBtn').addEventListener('click', () => {
+  applySkin(state.skin === 'icejack' ? 'default' : 'icejack');
+  navigator.vibrate?.(10);
+});
 updateHud();
 flushPending();
 if (!state.name) {
