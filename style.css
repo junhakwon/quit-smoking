@@ -117,19 +117,4 @@ dialog .row .danger { color: #ff8080; }
 #skinBtn.ice { background: linear-gradient(135deg, #bfe9fb, #6cc4ee); color: #173a66; }
 #skinBtn.ice::before { content: '🐧 '; }
 
-#grab {
-  position: fixed; left: 50%; top: 0; z-index: 4; pointer-events: none;
-  transform: translate(-50%, -50%); display: flex; align-items: center; gap: 8px;
-  padding: 16px 24px; border-radius: 999px; white-space: nowrap;
-  font-size: 17px; font-weight: 900; color: #fff;
-  background: linear-gradient(180deg, #ff4d5e, #d4142a);
-  box-shadow: 0 6px 20px rgba(160, 0, 20, .45), inset 0 1px 0 rgba(255, 255, 255, .35);
-  border: 2px solid rgba(255, 255, 255, .85);
-  animation: grabPulse 1.4s ease-in-out infinite;
-}
-#grab[hidden] { display: none; }
-#grab b { font-size: 22px; animation: grabUp 1s ease-in-out infinite; }
-#grab.pressed { animation: none; transform: translate(-50%, -50%) scale(.94); filter: brightness(.9); }
-@keyframes grabPulse { 50% { box-shadow: 0 6px 28px rgba(255, 40, 60, .75), inset 0 1px 0 rgba(255, 255, 255, .35); } }
-@keyframes grabUp { 50% { transform: translateY(-4px); } }
 #hint:empty { display: none; }

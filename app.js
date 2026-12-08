@@ -6,9 +6,12 @@ import { iceJackSkin } from './skins.js';
 /* ───────────── 상태 저장 ───────────── */
 const KEY = 'qs-state-v1';
 const state = Object.assign(
-  { name: '', topic: CONFIG.ntfyTopic, pulled: 0, log: [], pending: [], skin: 'default' },
+  { name: '', topic: CONFIG.ntfyTopic, pulled: 0, gone: null, log: [], pending: [], skin: 'default' },
   JSON.parse(localStorage.getItem(KEY) || '{}'),
 );
+// 예전 버전(순서대로 꺼내기) 기록을 개비별 기록으로 옮기기
+if (!Array.isArray(state.gone)) state.gone = Array.from({ length: state.pulled || 0 }, (_, i) => i);
+const isGone = (i) => state.gone.includes(i);
 const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 const won = (n) => n.toLocaleString('ko-KR');
 const todayCount = () => {
@@ -20,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 function updateHud() {
   $('#today').textContent = `오늘 ${todayCount()}개비`;
   $('#total').textContent = `-${won(state.log.length * CONFIG.pricePerCig)}원`;
-  $('#newpack').hidden = state.pulled < CONFIG.cigsPerPack;
+  $('#newpack').hidden = state.gone.length < CONFIG.cigsPerPack;
 }
 
 /* ───────────── 알림 (ntfy) ───────────── */
@@ -296,7 +299,7 @@ function placeHome(c) {
   c.lit = c.butt = c.free = false; c.burned = 0; c.offY = 0; c.lift = 0;
   c.g.visible = true;
 }
-cigs.forEach((c, i) => { placeHome(c); c.g.visible = i >= state.pulled; });
+cigs.forEach((c, i) => { placeHome(c); c.g.visible = !isGone(i); });
 
 /* ───────────── 애니메이션 도구 ───────────── */
 const tweens = [];
@@ -382,34 +385,32 @@ function updateStack(dt) {
   const open = ease.inOut(Math.min(1, Math.max(0, (lidOpen - 0.25) / 0.75)));
   cigs.forEach((c, i) => {
     if (c.free) return;
-    if (i < state.pulled) { c.g.visible = false; return; }
+    if (isGone(i)) { c.g.visible = false; return; }
     c.g.visible = true;
     c.offY *= Math.exp(-dt * 5);
-    const bob = !held && i === state.pulled && lidOpen > 0.99 ? Math.max(0, Math.sin(idleT * 3)) * 0.16 : 0;
-    c.g.position.set(c.home.x, c.closedY + (c.home.y - c.closedY) * open + c.offY + bob + (c.lift || 0), c.home.z);
+    c.g.position.set(c.home.x, c.closedY + (c.home.y - c.closedY) * open + c.offY + (c.lift || 0), c.home.z);
     c.g.rotation.copy(c.homeRot);
   });
 }
 
-/* "여기를 누르고 올리세요" 버튼: 담뱃갑 위에 표시 */
-const grabEl = $('#grab');
-const _gp = new THREE.Vector3();
-function grabVisible() {
-  const c = cigs[state.pulled];
-  return !held && !lidDrag && lidOpen > 0.99 && c && !c.free;
-}
-function placeGrabLabel() {
-  const show = grabVisible();
-  grabEl.hidden = !show;
-  if (!show) return;
-  _gp.set(0, PH - 2.6, PD / 2).project(camera);
-  grabEl.style.top = ((1 - _gp.y) / 2) * innerHeight + 'px';
-}
-function onGrabButton(e) {
-  if (grabEl.hidden) return false;
-  const r = grabEl.getBoundingClientRect();
-  const pad = 14;
-  return e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad;
+/* 손가락이 닿은 담배 찾기 (살짝 빗나가도 가장 가까운 개비를 잡음) */
+const _tp = new THREE.Vector3();
+function pickCig(e, hits) {
+  const first = hits[0]?.object;
+  if (first) {
+    const c = cigs.find((x) => x.g === first.parent);
+    if (c) return c;
+  }
+  let best = null, bd = 48;
+  cigs.forEach((c, i) => {
+    if (isGone(i) || c.free || !c.g.visible) return;
+    for (const y of [LEN - 0.3, LEN - 1.4]) {
+      _tp.set(0, y, 0); c.g.localToWorld(_tp); _tp.project(camera);
+      const d = Math.hypot((_tp.x + 1) / 2 * innerWidth - e.clientX, (1 - _tp.y) / 2 * innerHeight - e.clientY);
+      if (d < bd) { bd = d; best = c; }
+    }
+  });
+  return best;
 }
 
 /* ───────────── 들고 있기 · 피우기 · 던지기 ───────────── */
@@ -433,8 +434,8 @@ function updateHint() {
   else if (held && held.butt) t = '꽁초를 휙 던져버리세요';
   else if (held) t = '손을 떼면 떨어져요';
   else if (lidOpen < 0.5) t = '뚜껑을 위로 밀어 열기';
-  else if (state.pulled >= CONFIG.cigsPerPack) t = '다 피웠어요 · 뚜껑만 열고 닫을 수 있어요';
-  else t = '';
+  else if (state.gone.length >= CONFIG.cigsPerPack) t = '다 피웠어요 · 뚜껑만 열고 닫을 수 있어요';
+  else t = '담배를 직접 잡고 위로 빼세요';
   $('#hint').textContent = t;
 }
 
@@ -577,7 +578,7 @@ function showPrice() {
 
 /* 새 담뱃갑 */
 function refillPack() {
-  state.pulled = 0; save();
+  state.gone = []; state.pulled = 0; save();
   cigs.forEach((c, i) => {
     if (flying.some((f) => f.c === c) || held?.c === c) return;
     placeHome(c);
@@ -594,26 +595,25 @@ canvas.addEventListener('pointerdown', (e) => {
   if (held || lidDrag) return;
   canvas.setPointerCapture(e.pointerId);
   setRay(e);
-  const c = cigs[state.pulled];
-  const grab = onGrabButton(e);
   // 뚜껑은 담배보다 앞에서 맞았을 때만 뚜껑으로 처리
-  const hits = raycaster.intersectObjects([...lid.children, ...cigs.filter((x) => x.g.visible).map((x) => x.g)], true);
-  const onLid = !grab && hits.length > 0 && lid.children.includes(hits[0].object);
-  if (onLid || lidOpen < 0.98 || !c || flying.some((f) => f.c === c)) {
+  const hits = raycaster.intersectObjects([...lid.children, ...cigs.filter((x) => x.g.visible && !x.free).map((x) => x.g)], true);
+  const onLid = hits.length > 0 && lid.children.includes(hits[0].object);
+  const c = !onLid && lidOpen > 0.98 ? pickCig(e, hits) : null;
+  if (!c) {
     lidDrag = { id: e.pointerId, y: e.clientY, t: performance.now(), from: lidOpen };
     lidTween = null;
     return;
   }
   // 담배 끌어올리기 시작
   c.free = true;
-  if (grab) grabEl.classList.add('pressed');
-  held = { id: e.pointerId, c, phase: 'lift', y: e.clientY, base: c.g.position.y, samples: [], tilt: 0, target: new THREE.Vector3() };
+  const liftPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -c.home.z);
+  const fy0 = raycaster.ray.intersectPlane(liftPlane, new THREE.Vector3())?.y ?? 0;
+  held = { id: e.pointerId, c, phase: 'lift', y: e.clientY, fy0, liftPlane, base: c.g.position.y, samples: [], tilt: 0, target: new THREE.Vector3() };
   updateHint();
   navigator.vibrate?.(10);
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (held?.phase !== 'lift') grabEl.classList.remove('pressed');
   if (lidDrag && e.pointerId === lidDrag.id) {
     lidOpen = THREE.MathUtils.clamp(lidDrag.from + (lidDrag.y - e.clientY) / (innerHeight * 0.28), 0, 1);
     return;
@@ -621,12 +621,16 @@ canvas.addEventListener('pointermove', (e) => {
   if (!held || e.pointerId !== held.id) return;
   const now = performance.now();
   if (held.phase === 'lift') {
-    const up = Math.max(0, held.y - e.clientY);
-    held.c.g.position.y = held.base + (up / (innerHeight * 0.12)) * 6;
-    if (up > innerHeight * 0.1) {
+    // 손가락을 따라 담배가 그대로 딸려 올라옴
+    setRay(e);
+    const fy = raycaster.ray.intersectPlane(held.liftPlane, new THREE.Vector3())?.y ?? held.fy0;
+    const lift = Math.max(0, fy - held.fy0);
+    held.c.g.position.y = held.base + lift;
+    if (lift > 2.3) {
       // 갑에서 빠져나옴 → 손에 쥐고 불붙이기
       held.phase = 'hold';
-      state.pulled++;
+      state.gone.push(cigs.indexOf(held.c));
+      state.pulled = state.gone.length;
       save();
       held.target.copy(fingerWorld(e));
       ignite(held.c);
@@ -640,7 +644,6 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function pointerEnd(e) {
-  grabEl.classList.remove('pressed');
   if (lidDrag && e.pointerId === lidDrag.id) {
     const tap = Math.abs(lidDrag.y - e.clientY) < 10 && performance.now() - lidDrag.t < 350;
     const to = tap ? (lidDrag.from > 0.5 ? 0 : 1) : lidOpen > 0.5 ? 1 : 0;
@@ -687,7 +690,6 @@ function loop(now) {
     if (k >= 1) { tweens.splice(i, 1); tw.res(); }
   }
   updateStack(dt);
-  placeGrabLabel();
   holdStep(dt, now);
   flyStep(dt, now);
   stepParticles(dt);
