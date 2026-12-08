@@ -391,21 +391,25 @@ function updateStack(dt) {
   });
 }
 
-/* "여기를 잡고 끌어 올리세요" 라벨: 다음에 꺼낼 개비 위에 표시 */
+/* "여기를 누르고 올리세요" 버튼: 담뱃갑 위에 표시 */
 const grabEl = $('#grab');
 const _gp = new THREE.Vector3();
-function placeGrabLabel() {
+function grabVisible() {
   const c = cigs[state.pulled];
-  const show = !held && !lidDrag && lidOpen > 0.99 && c && !c.free;
+  return !held && !lidDrag && lidOpen > 0.99 && c && !c.free;
+}
+function placeGrabLabel() {
+  const show = grabVisible();
   grabEl.hidden = !show;
   if (!show) return;
-  _gp.set(c.home.x, c.home.y + LEN + 0.25, c.home.z).project(camera);
-  const x = (_gp.x + 1) / 2 * innerWidth, y = (1 - _gp.y) / 2 * innerHeight;
-  const half = grabEl.offsetWidth / 2 + 8;
-  const cx = Math.min(innerWidth - half, Math.max(half, x));
-  grabEl.style.left = cx + 'px';
-  grabEl.style.top = y + 'px';
-  grabEl.style.setProperty('--ax', (x - cx) * 2 + 'px');
+  _gp.set(0, PH - 2.6, PD / 2).project(camera);
+  grabEl.style.top = ((1 - _gp.y) / 2) * innerHeight + 'px';
+}
+function onGrabButton(e) {
+  if (grabEl.hidden) return false;
+  const r = grabEl.getBoundingClientRect();
+  const pad = 14;
+  return e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad;
 }
 
 /* ───────────── 들고 있기 · 피우기 · 던지기 ───────────── */
@@ -590,8 +594,11 @@ canvas.addEventListener('pointerdown', (e) => {
   if (held || lidDrag) return;
   canvas.setPointerCapture(e.pointerId);
   setRay(e);
-  const onLid = raycaster.intersectObjects(lid.children, false).length > 0;
   const c = cigs[state.pulled];
+  const grab = onGrabButton(e);
+  // 뚜껑은 담배보다 앞에서 맞았을 때만 뚜껑으로 처리
+  const hits = raycaster.intersectObjects([...lid.children, ...cigs.filter((x) => x.g.visible).map((x) => x.g)], true);
+  const onLid = !grab && hits.length > 0 && lid.children.includes(hits[0].object);
   if (onLid || lidOpen < 0.98 || !c || flying.some((f) => f.c === c)) {
     lidDrag = { id: e.pointerId, y: e.clientY, t: performance.now(), from: lidOpen };
     lidTween = null;
@@ -599,12 +606,14 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   // 담배 끌어올리기 시작
   c.free = true;
+  if (grab) grabEl.classList.add('pressed');
   held = { id: e.pointerId, c, phase: 'lift', y: e.clientY, base: c.g.position.y, samples: [], tilt: 0, target: new THREE.Vector3() };
   updateHint();
   navigator.vibrate?.(10);
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (held?.phase !== 'lift') grabEl.classList.remove('pressed');
   if (lidDrag && e.pointerId === lidDrag.id) {
     lidOpen = THREE.MathUtils.clamp(lidDrag.from + (lidDrag.y - e.clientY) / (innerHeight * 0.28), 0, 1);
     return;
@@ -613,8 +622,8 @@ canvas.addEventListener('pointermove', (e) => {
   const now = performance.now();
   if (held.phase === 'lift') {
     const up = Math.max(0, held.y - e.clientY);
-    held.c.g.position.y = held.base + (up / (innerHeight * 0.25)) * 7;
-    if (up > innerHeight * 0.2) {
+    held.c.g.position.y = held.base + (up / (innerHeight * 0.12)) * 6;
+    if (up > innerHeight * 0.1) {
       // 갑에서 빠져나옴 → 손에 쥐고 불붙이기
       held.phase = 'hold';
       state.pulled++;
@@ -631,6 +640,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function pointerEnd(e) {
+  grabEl.classList.remove('pressed');
   if (lidDrag && e.pointerId === lidDrag.id) {
     const tap = Math.abs(lidDrag.y - e.clientY) < 10 && performance.now() - lidDrag.t < 350;
     const to = tap ? (lidDrag.from > 0.5 ? 0 : 1) : lidOpen > 0.5 ? 1 : 0;
