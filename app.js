@@ -1,8 +1,8 @@
 import * as THREE from './vendor/three.module.min.js';
-import { CONFIG } from './config.js?v=8';
-import { startSky } from './sky.js?v=8';
-import { iceJackSkin } from './skins.js?v=8';
-import { wakeMic, readBlow, micStatus } from './mic.js?v=8';
+import { CONFIG } from './config.js?v=9';
+import { startSky } from './sky.js?v=9';
+import { iceJackSkin } from './skins.js?v=9';
+import { wakeMic, readBlow, micStatus } from './mic.js?v=9';
 
 /* ───────────── 상태 저장 ───────────── */
 const KEY = 'qs-state-v1';
@@ -434,7 +434,7 @@ const BURN_TIME = +new URLSearchParams(location.search).get('burn') || 9;  // �
 const BLOW_TIME = 4.5;  // 계속 세게 불면 꽁초가 될 때까지 (초)
 const FORCE_BLOW = new URLSearchParams(location.search).get('blow'); // 테스트용
 let blow = 0;          // 꽁초가 될 때까지 (초)
-const HOLD_SCALE = 0.6;
+const HOLD_SCALE = 0.85;
 const GRIP = LEN - LF * 0.45; // 손가락이 잡는 위치 (필터 가운데)
 const holdPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.4);
 const finger = new THREE.Vector3();
@@ -537,7 +537,16 @@ function holdStep(dt, now) {
   const sc = c.g.scale.x + (HOLD_SCALE - c.g.scale.x) * k;
   c.g.scale.setScalar(sc);
   _off.set(0, GRIP * sc, 0).applyQuaternion(c.g.quaternion);
-  c.g.position.lerp(_off.negate().add(held.target), k);
+  const want = _off.negate().add(held.target);
+  // 불씨 끝이 화면 밖으로 나가지 않게 담배 전체를 안쪽으로 밀어 넣기
+  const tip = new THREE.Vector3(0, (c.burned || 0) * sc, 0).applyQuaternion(c.g.quaternion).add(want);
+  const n = tip.clone().project(camera);
+  const cx = THREE.MathUtils.clamp(n.x, -0.86, 0.86), cy = THREE.MathUtils.clamp(n.y, -0.7, 0.74);
+  if (cx !== n.x || cy !== n.y) {
+    const fixed = new THREE.Vector3(cx, cy, n.z).unproject(camera);
+    want.add(fixed.sub(tip));
+  }
+  c.g.position.lerp(want, k);
   burnStep(c, dt, now);
 }
 
@@ -780,4 +789,4 @@ $('#resetAll').addEventListener('click', () => {
   refillPack();
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=8').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=9').catch(() => {});
