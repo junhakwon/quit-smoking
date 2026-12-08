@@ -116,3 +116,20 @@ dialog .row .danger { color: #ff8080; }
 }
 #skinBtn.ice { background: linear-gradient(135deg, #bfe9fb, #6cc4ee); color: #173a66; }
 #skinBtn.ice::before { content: '🐧 '; }
+
+#grab {
+  position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none;
+  transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center;
+}
+#grab[hidden] { display: none; }
+#grab span {
+  padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 800; white-space: nowrap;
+  color: #111; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .3);
+}
+#grab i {
+  width: 0; height: 0; margin-left: var(--ax, 0px);
+  border: 9px solid transparent; border-top-color: #fff; border-bottom: 0;
+  animation: grabPoint 1s ease-in-out infinite;
+}
+@keyframes grabPoint { 50% { transform: translateY(5px); } }
+#hint:empty { display: none; }

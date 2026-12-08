@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 캐시 (네트워크 우선)
-const CACHE = 'qs-v3';
+const CACHE = 'qs-v4';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'sky.js', 'config.js', 'vendor/three.module.min.js', 'skins.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

@@ -391,6 +391,23 @@ function updateStack(dt) {
   });
 }
 
+/* "여기를 잡고 끌어 올리세요" 라벨: 다음에 꺼낼 개비 위에 표시 */
+const grabEl = $('#grab');
+const _gp = new THREE.Vector3();
+function placeGrabLabel() {
+  const c = cigs[state.pulled];
+  const show = !held && !lidDrag && lidOpen > 0.99 && c && !c.free;
+  grabEl.hidden = !show;
+  if (!show) return;
+  _gp.set(c.home.x, c.home.y + LEN + 0.25, c.home.z).project(camera);
+  const x = (_gp.x + 1) / 2 * innerWidth, y = (1 - _gp.y) / 2 * innerHeight;
+  const half = grabEl.offsetWidth / 2 + 8;
+  const cx = Math.min(innerWidth - half, Math.max(half, x));
+  grabEl.style.left = cx + 'px';
+  grabEl.style.top = y + 'px';
+  grabEl.style.setProperty('--ax', (x - cx) * 2 + 'px');
+}
+
 /* ───────────── 들고 있기 · 피우기 · 던지기 ───────────── */
 const BURN_TIME = +new URLSearchParams(location.search).get('burn') || 9;          // 꽁초가 될 때까지 (초)
 const HOLD_SCALE = 0.8;
@@ -413,7 +430,7 @@ function updateHint() {
   else if (held) t = '손을 떼면 떨어져요';
   else if (lidOpen < 0.5) t = '뚜껑을 위로 밀어 열기';
   else if (state.pulled >= CONFIG.cigsPerPack) t = '다 피웠어요 · 뚜껑만 열고 닫을 수 있어요';
-  else t = '↑ 한 개비 끌어올려 꺼내기';
+  else t = '';
   $('#hint').textContent = t;
 }
 
@@ -660,6 +677,7 @@ function loop(now) {
     if (k >= 1) { tweens.splice(i, 1); tw.res(); }
   }
   updateStack(dt);
+  placeGrabLabel();
   holdStep(dt, now);
   flyStep(dt, now);
   stepParticles(dt);
