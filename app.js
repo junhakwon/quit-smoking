@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three.module.min.js';
-import { CONFIG } from './config.js?v=7';
-import { startSky } from './sky.js?v=7';
-import { iceJackSkin } from './skins.js?v=7';
+import { CONFIG } from './config.js?v=8';
+import { startSky } from './sky.js?v=8';
+import { iceJackSkin } from './skins.js?v=8';
+import { wakeMic, readBlow, micStatus } from './mic.js?v=8';
 
 /* ───────────── 상태 저장 ───────────── */
 const KEY = 'qs-state-v1';
@@ -413,9 +414,27 @@ function pickCig(e, hits) {
   return best;
 }
 
+/* 마이크 세기 표시 */
+const meterEl = $('#blow');
+let lastMic = '';
+function updateBlowMeter() {
+  const m = micStatus();
+  if (m !== lastMic) { lastMic = m; updateHint(); }
+  const show = held && held.phase === 'hold' && !held.butt && (m === 'on' || FORCE_BLOW !== null);
+  meterEl.hidden = !show;
+  if (show) {
+    const b = FORCE_BLOW !== null ? +FORCE_BLOW : blow;
+    meterEl.style.setProperty('--lv', (b * 100).toFixed(0) + '%');
+    meterEl.classList.toggle('hot', b > 0.35);
+  }
+}
+
 /* ───────────── 들고 있기 · 피우기 · 던지기 ───────────── */
-const BURN_TIME = +new URLSearchParams(location.search).get('burn') || 9;          // 꽁초가 될 때까지 (초)
-const HOLD_SCALE = 0.8;
+const BURN_TIME = +new URLSearchParams(location.search).get('burn') || 9;  // 마이크 없을 때 자동으로 타는 시간
+const BLOW_TIME = 4.5;  // 계속 세게 불면 꽁초가 될 때까지 (초)
+const FORCE_BLOW = new URLSearchParams(location.search).get('blow'); // 테스트용
+let blow = 0;          // 꽁초가 될 때까지 (초)
+const HOLD_SCALE = 0.6;
 const GRIP = LEN - LF * 0.45; // 손가락이 잡는 위치 (필터 가운데)
 const holdPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.4);
 const finger = new THREE.Vector3();
@@ -432,7 +451,12 @@ function updateHint() {
   let t;
   if (held?.phase === 'lift') t = '↑ 계속 끌어올리기';
   else if (held && held.butt) t = '꽁초를 휙 던져버리세요';
-  else if (held) t = '손을 떼면 떨어져요';
+  else if (held) {
+    const m = micStatus();
+    t = FORCE_BLOW !== null || m === 'on' ? "🎤 마이크에 '후~' 불어서 태우세요"
+      : m === 'asking' ? '🎤 마이크를 허용하면 불어서 태울 수 있어요'
+      : '손을 떼면 떨어져요 (마이크 없이 자동으로 타요)';
+  }
   else if (lidOpen < 0.5) t = '뚜껑을 위로 밀어 열기';
   else if (state.gone.length >= CONFIG.cigsPerPack) t = '다 피웠어요 · 뚜껑만 열고 닫을 수 있어요';
   else t = '담배를 직접 잡고 위로 빼세요';
@@ -454,20 +478,27 @@ function ignite(c) {
 
 function burnStep(c, dt, now) {
   if (!c.lit) return;
-  c.burned = Math.min(LP - 0.08, c.burned + (LP / BURN_TIME) * dt);
+  // 부는 세기(0~1). 마이크를 못 쓰면 예전처럼 자동으로 탄다.
+  const m = micStatus();
+  const auto = FORCE_BLOW === null && (m === 'denied' || m === 'unsupported' || m === 'off');
+  const b = FORCE_BLOW !== null ? +FORCE_BLOW : auto ? 0.7 : blow;
+  const rate = auto ? LP / BURN_TIME : (LP / BLOW_TIME) * b;
+  c.burned = Math.min(LP - 0.08, c.burned + rate * dt);
   c.paper.scale.y = Math.max(0.0001, 1 - c.burned / LP);
   c.ember.position.y = c.burned + 0.02;
   c.ash.position.y = c.burned - 0.02;
   c.ash.scale.y = Math.min(1, c.burned / 0.5) * (0.5 + 0.5 * ((c.burned * 1.7) % 1));
   const tp = c.g.localToWorld(new THREE.Vector3(0, c.burned, 0));
-  const flick = 2.4 + Math.sin(now / 45) * 0.5 + Math.random() * 0.5;
+  // 안 불면 은은한 불씨, 불면 확 밝아짐
+  const flick = 0.8 + b * 3 + (Math.sin(now / 45) * 0.3 + Math.random() * 0.3) * (0.4 + b);
   c.emberMat.emissiveIntensity = flick;
   emberLight.position.copy(tp);
   emberLight.intensity = flick * 4;
-  c.smokeAcc = (c.smokeAcc || 0) + dt * 14;
+  // 연기는 항상 피어오름 (불면 더 많이)
+  c.smokeAcc = (c.smokeAcc || 0) + dt * (4 + 16 * b);
   while (c.smokeAcc > 1) { c.smokeAcc--; spawn('smoke', tp); }
-  if (Math.random() < dt * 6) spawn('flake', tp);
-  if (Math.random() < dt * 3) spawn('spark', tp);
+  if (Math.random() < dt * 7 * b) spawn('flake', tp);
+  if (Math.random() < dt * (b > 0.5 ? 14 * b : 1.5 * b)) spawn('spark', tp);
   if (c.burned >= LP - 0.08) toButt(c, tp);
 }
 
@@ -605,6 +636,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // 담배 끌어올리기 시작
+  wakeMic();
   c.free = true;
   const liftPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -c.home.z);
   const fy0 = raycaster.ray.intersectPlane(liftPlane, new THREE.Vector3())?.y ?? 0;
@@ -644,6 +676,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function pointerEnd(e) {
+  if (held) wakeMic();
   if (lidDrag && e.pointerId === lidDrag.id) {
     const tap = Math.abs(lidDrag.y - e.clientY) < 10 && performance.now() - lidDrag.t < 350;
     const to = tap ? (lidDrag.from > 0.5 ? 0 : 1) : lidOpen > 0.5 ? 1 : 0;
@@ -691,6 +724,8 @@ function loop(now) {
     tw.fn(tw.e(k));
     if (k >= 1) { tweens.splice(i, 1); tw.res(); }
   }
+  blow = readBlow(dt);
+  updateBlowMeter();
   updateStack(dt);
   holdStep(dt, now);
   flyStep(dt, now);
@@ -745,4 +780,4 @@ $('#resetAll').addEventListener('click', () => {
   refillPack();
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=7').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=8').catch(() => {});
