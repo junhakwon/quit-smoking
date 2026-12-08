@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.min.js';
-import { CONFIG } from './config.js';
-import { startSky } from './sky.js';
-import { iceJackSkin } from './skins.js';
+import { CONFIG } from './config.js?v=7';
+import { startSky } from './sky.js?v=7';
+import { iceJackSkin } from './skins.js?v=7';
 
 /* ───────────── 상태 저장 ───────────── */
 const KEY = 'qs-state-v1';
@@ -664,6 +664,8 @@ function pointerEnd(e) {
   }
   release();
 }
+// 브라우저가 드래그를 스크롤/뒤로가기 제스처로 가로채지 않도록
+for (const ev of ['touchstart', 'touchmove']) canvas.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
 
@@ -743,4 +745,4 @@ $('#resetAll').addEventListener('click', () => {
   refillPack();
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=7').catch(() => {});
