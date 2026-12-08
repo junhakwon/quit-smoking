@@ -26,15 +26,60 @@ function palm(g, x, y, s, flip) {
 }
 
 function penguinIcon(g, x, y, s, color) {
-  g.save(); g.translate(x, y); g.scale(s, s);
-  g.strokeStyle = color; g.lineWidth = 5; g.lineJoin = 'round';
-  g.beginPath(); g.ellipse(0, 6, 16, 22, 0, 0, Math.PI * 2); g.stroke();
-  g.beginPath(); g.arc(0, -20, 11, 0, Math.PI * 2); g.stroke();
+  // 옆모습 펭귄 로고 (흰 몸 + 빨간 외곽선)
+  g.save(); g.translate(x, y); g.scale(s / 2, s / 2);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const body = () => {
+    g.beginPath();
+    g.moveTo(-2, -50);
+    g.bezierCurveTo(14, -52, 22, -38, 18, -22);
+    g.bezierCurveTo(32, -4, 32, 34, 12, 46);
+    g.lineTo(-12, 46);
+    g.bezierCurveTo(-32, 34, -30, -4, -16, -22);
+    g.bezierCurveTo(-22, -38, -16, -50, -2, -50);
+    g.closePath();
+  };
+  body(); g.fillStyle = '#fff'; g.fill();
+  g.lineWidth = 8; g.strokeStyle = color; g.stroke();
+  // 배 라인
+  g.lineWidth = 4;
+  g.beginPath(); g.moveTo(10, -16); g.bezierCurveTo(20, 4, 18, 30, 6, 40); g.stroke();
   g.fillStyle = color;
-  g.beginPath(); g.moveTo(-15, 0); g.lineTo(-30, 14); g.lineTo(-14, 12); g.fill();
-  g.beginPath(); g.moveTo(15, 0); g.lineTo(30, 14); g.lineTo(14, 12); g.fill();
-  g.beginPath(); g.moveTo(10, -22); g.lineTo(22, -19); g.lineTo(10, -16); g.fill();
+  // 날개
+  g.beginPath(); g.moveTo(-20, -8); g.bezierCurveTo(-40, 6, -44, 24, -40, 32); g.bezierCurveTo(-30, 22, -24, 12, -16, 8); g.closePath(); g.fill();
+  // 부리
+  g.beginPath(); g.moveTo(16, -36); g.lineTo(38, -30); g.lineTo(16, -26); g.closePath(); g.fill();
+  // 눈
+  g.beginPath(); g.arc(6, -34, 5, 0, Math.PI * 2); g.fill();
+  // 발
+  g.beginPath(); g.moveTo(-14, 46); g.lineTo(-24, 56); g.lineTo(-2, 54); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(6, 46); g.lineTo(2, 56); g.lineTo(22, 54); g.closePath(); g.fill();
+  // 양옆 < > 표시
+  g.lineWidth = 5;
+  g.beginPath(); g.moveTo(-50, -30); g.lineTo(-60, -22); g.lineTo(-50, -14); g.stroke();
+  g.beginPath(); g.moveTo(48, -6); g.lineTo(58, 2); g.lineTo(48, 10); g.stroke();
   g.restore();
+}
+
+function redBall(g, x, y, r) {
+  const cg = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  cg.addColorStop(0, '#ffe0e4'); cg.addColorStop(0.25, '#ff4a5a'); cg.addColorStop(0.8, '#c4101f'); cg.addColorStop(1, '#7a0010');
+  g.fillStyle = cg; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.ellipse(x - r * 0.38, y - r * 0.42, r * 0.22, r * 0.13, -0.6, 0, Math.PI * 2); g.fill();
+}
+
+function iceBurst(g, x, y, r, n) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.2;
+    const len = r * (0.55 + Math.random() * 0.6);
+    const wdt = 0.12 + Math.random() * 0.12;
+    g.fillStyle = ['#8fd6ee', '#bfe8f7', '#5fc0e4'][i % 3];
+    g.beginPath();
+    g.moveTo(x + Math.cos(a - wdt) * r * 0.25, y + Math.sin(a - wdt) * r * 0.25);
+    g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    g.lineTo(x + Math.cos(a + wdt) * r * 0.25, y + Math.sin(a + wdt) * r * 0.25);
+    g.fill();
+  }
 }
 
 function shards(g, w, h, n, colors) {
@@ -75,6 +120,8 @@ export function iceJackSkin(tex) {
     // 야자수
     palm(g, 40, 560, 1.15, true);
     palm(g, 525, 560, 1.15, false);
+    // 위쪽 얼음 무늬
+    g.save(); g.beginPath(); g.rect(0, top, w, 70); g.clip(); g.globalAlpha = 0.55; shards(g, w, top + 70, 14, ['#bfe8f7', '#8fd6ee']); g.restore(); g.globalAlpha = 1;
     // AFRICA 로고
     g.save(); g.translate(w / 2, 352); g.scale(0.86, 1.08);
     g.font = '900 132px "Arial Black", Impact, sans-serif'; g.textAlign = 'center';
@@ -130,13 +177,15 @@ export function iceJackSkin(tex) {
     cg.addColorStop(0, '#ffd0dc'); cg.addColorStop(0.5, '#e8507a'); cg.addColorStop(1, '#a8204a');
     g.fillStyle = cg; g.beginPath(); g.arc(256, 538, 24, 0, Math.PI * 2); g.fill();
     g.strokeStyle = NAVY; g.lineWidth = 2; g.stroke();
+    // 얼음판 글씨
+    g.fillStyle = NAVY; g.font = 'italic 700 15px sans-serif'; g.textAlign = 'center';
+    g.fillText('JACKASS PENGUIN', 320, 705);
   });
 
   const back = tex(560, 760, (g, w, h) => {
     g.fillStyle = '#f7fafc'; g.fillRect(0, 0, w, h);
     warningBand(g, w, 22, 150, '심장마비로 가는 길');
     iceArt(g, w, 186, h - 186);
-    shards(g, w, h, 0, []);
     palm(g, 60, 700, 1.2, true);
     palm(g, 505, 700, 1.2, false);
     g.fillStyle = NAVY; g.textAlign = 'center';
@@ -159,23 +208,62 @@ export function iceJackSkin(tex) {
 
   const lid = tex(560, 300, (g, w, h) => {
     g.fillStyle = '#f7fafc'; g.fillRect(0, 0, w, h);
+    g.save(); g.beginPath(); g.rect(0, 0, w, h - 16); g.clip();
+    shards(g, w, h, 10, ['#d9f2fb', '#c3eaf8']);
+    iceBurst(g, 150, 130, 230, 26);
+    g.restore();
+    redBall(g, 150, 128, 46);
+    g.save(); g.translate(330, 120); g.rotate(-0.08);
+    g.fillStyle = '#c4101f'; g.textAlign = 'center';
+    g.font = 'italic 700 34px Georgia, serif'; g.fillText('Imagine', 0, -10);
+    g.font = 'italic 900 58px "Arial Black", Impact, sans-serif';
+    g.lineWidth = 8; g.strokeStyle = '#fff'; g.lineJoin = 'round';
+    g.strokeText('AFRICA!', 20, 50); g.fillText('AFRICA!', 20, 50);
+    g.restore();
     g.fillStyle = '#1c2230'; g.fillRect(0, h - 14, w, 6);
-    g.globalAlpha = 0.9;
-    shards(g, w, h - 20, 22, ['#bfe6f5', '#8fd3ec', '#d9f2fb']);
-    g.globalAlpha = 1;
-    penguinIcon(g, w / 2, h / 2 - 6, 2.2, '#e0313f');
   });
 
-  const filter = tex(256, 256, (g, w, h) => {
+  const paper = tex(128, 512, (g, w, h) => {
+    g.fillStyle = '#f4f6f7'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(120,135,150,.10)' : 'rgba(255,255,255,.6)';
+      g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+    g.fillStyle = 'rgba(0,0,0,.06)'; g.fillRect(w * 0.48, 0, 2, h);
+  }, true);
+
+  // 필터: 캔버스 위쪽 = 입에 무는 끝, 아래쪽 = 궐련지 쪽
+  const filter = tex(512, 512, (g, w, h) => {
     g.fillStyle = '#fbfdfe'; g.fillRect(0, 0, w, h);
-    shards(g, w, h * 0.62, 16, ['#8fd6ee', '#b8e6f6', '#6cc4e6']);
+    // 하늘색 얼음 조각
+    g.save(); g.beginPath(); g.rect(0, 0, w, h * 0.74); g.clip();
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * w, y = Math.random() * h * 0.7;
+      const r = 30 + Math.random() * 60;
+      g.fillStyle = ['#8fd6ee', '#b9e7f7', '#68c6e8', '#d6f1fb'][i % 4];
+      g.beginPath();
+      const k = 3 + ((Math.random() * 3) | 0);
+      for (let j = 0; j < k; j++) {
+        const a2 = (j / k) * Math.PI * 2 + Math.random() * 0.7;
+        g.lineTo(x + Math.cos(a2) * r * (0.5 + Math.random() * 0.6), y + Math.sin(a2) * r * (0.5 + Math.random() * 0.6));
+      }
+      g.fill();
+    }
+    g.restore();
+    // 펭귄 로고 + JACK SPOT (둘레 양쪽에 하나씩)
+    for (const cx of [w * 0.25, w * 0.75]) {
+      g.fillStyle = 'rgba(255,255,255,.9)';
+      g.beginPath(); g.ellipse(cx, h * 0.4, 84, 112, 0, 0, Math.PI * 2); g.fill();
+      penguinIcon(g, cx, h * 0.41, 3.3, '#e0313f');
+      g.save(); g.translate(cx + 100, h * 0.38); g.rotate(Math.PI / 2);
+      g.fillStyle = '#2d86c4'; g.font = '900 30px "Arial Black", sans-serif'; g.textAlign = 'center';
+      g.fillText('JACK SPOT', 0, 0); g.restore();
+    }
     // 파란 띠 + 글자
-    g.fillStyle = '#3aa6da'; g.fillRect(0, h * 0.7, w, h * 0.2);
-    g.fillStyle = '#fff'; g.font = '900 30px "Arial Black", sans-serif'; g.textAlign = 'center';
-    g.fillText('AFRICA', w * 0.3, h * 0.84); g.fillText('ICE', w * 0.8, h * 0.84);
-    penguinIcon(g, w * 0.3, h * 0.42, 1.25, '#e0313f');
-    g.fillStyle = '#2d86c4'; g.font = '800 20px sans-serif';
-    g.fillText('JACK SPOT', w * 0.78, h * 0.3);
+    g.fillStyle = '#2f9fd6'; g.fillRect(0, h * 0.76, w, h * 0.19);
+    g.fillStyle = '#fff'; g.font = '900 54px "Arial Black", Impact, sans-serif'; g.textAlign = 'center';
+    g.fillText('AFRICA', w * 0.25, h * 0.9); g.fillText('ICE JACK', w * 0.75, h * 0.9);
+    g.fillStyle = '#1f6fa8'; g.fillRect(0, h * 0.76, w, 5); g.fillRect(0, h * 0.95 - 5, w, 5);
   }, true);
 
   const filterEnd = tex(128, 128, (g, w) => {
@@ -185,5 +273,5 @@ export function iceJackSkin(tex) {
     g.fillStyle = gr; g.beginPath(); g.arc(w / 2, w / 2, w * 0.36, 0, Math.PI * 2); g.fill();
   });
 
-  return { front, back, side, lid, filter, filterEnd, body: 0xeef7fb, collar: 0xf6f9fb, collarMetal: 0.05 };
+  return { front, back, side, lid, paper, filter, filterEnd, body: 0xeef7fb, collar: 0xf6f9fb, collarMetal: 0.05 };
 }

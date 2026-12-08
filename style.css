@@ -53,7 +53,9 @@ html, body {
 #hint {
   position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 78px);
   text-align: center; font-size: 15px; opacity: .85; pointer-events: none;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, .5); animation: bob 1.6s ease-in-out infinite;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .5); animation: bob 1.6s ease-in-out infinite;
+  width: max-content; max-width: 70vw; margin: 0 auto; padding: 7px 14px; border-radius: 999px;
+  background: rgba(0, 0, 0, .38); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   transition: opacity .6s;
 }
 #hint.gone { opacity: 0; animation: none; }

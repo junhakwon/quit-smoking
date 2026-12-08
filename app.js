@@ -21,7 +21,6 @@ function updateHud() {
   $('#today').textContent = `오늘 ${todayCount()}개비`;
   $('#total').textContent = `-${won(state.log.length * CONFIG.pricePerCig)}원`;
   $('#newpack').hidden = state.pulled < CONFIG.cigsPerPack;
-  if (state.log.length) $('#hint').classList.add('gone');
 }
 
 /* ───────────── 알림 (ntfy) ───────────── */
@@ -240,11 +239,11 @@ const skinCache = {};
 function applySkin(id) {
   if (!SKINS[id]) id = 'default';
   const s = (skinCache[id] ||= SKINS[id]());
-  mFront.map = s.front; mBack.map = s.back; mSide.map = s.side; mLid.map = s.lid; mFilter.map = s.filter;
+  mPaper.map = s.paper || texPaper; mFront.map = s.front; mBack.map = s.back; mSide.map = s.side; mLid.map = s.lid; mFilter.map = s.filter;
   mFilterEnd.map = s.filterEnd; mFilterEnd.color.set(s.filterEnd ? 0xffffff : 0xf1e8d4);
   mRed.color.set(s.body);
   mFoil.color.set(s.collar); mFoil.metalness = s.collarMetal;
-  for (const m of [mFront, mBack, mSide, mLid, mFilter, mFilterEnd, mRed, mFoil]) m.needsUpdate = true;
+  for (const m of [mPaper, mFront, mBack, mSide, mLid, mFilter, mFilterEnd, mRed, mFoil]) m.needsUpdate = true;
   state.skin = id; save();
   const btn = $('#skinBtn');
   btn.textContent = id === 'icejack' ? '기본 담뱃갑' : '아프리카 아이스잭';
@@ -258,6 +257,7 @@ function makeCig() {
   paper.position.y = LP;
   const filter = new THREE.Mesh(filterGeo, [mFilter, mFilterEnd, mFilter]);
   filter.position.y = LEN;
+  filter.rotation.y = Math.PI / 2; // 펭귄 로고가 정면을 보도록
   const ember = new THREE.Mesh(emberGeo, emberMat);
   ember.visible = false;
   const ash = new THREE.Mesh(ashGeo, mAsh);
@@ -278,7 +278,9 @@ const cigs = [];
 rows.forEach((row) => {
   for (let i = row.n - 1; i >= 0; i--) {
     const c = makeCig();
-    c.home = new THREE.Vector3((i - (row.n - 1) / 2) * STEP, row.lift + (Math.random() - 0.5) * 0.18, row.z);
+    const j = (Math.random() - 0.5) * 0.18;
+    c.home = new THREE.Vector3((i - (row.n - 1) / 2) * STEP, row.lift + j, row.z);
+    c.closedY = 0.12 + j * 0.3;
     c.homeRot = new THREE.Euler((Math.random() - 0.5) * 0.03, 0, (Math.random() - 0.5) * 0.03);
     scene.add(c.g);
     cigs.push(c);
@@ -286,9 +288,12 @@ rows.forEach((row) => {
 });
 function placeHome(c) {
   c.g.position.copy(c.home); c.g.rotation.copy(c.homeRot); c.g.scale.setScalar(1);
-  c.paper.scale.y = 1; c.filter.scale.y = 1;
+  c.paper.scale.y = 1; c.filter.scale.set(1, 1, 1); c.filter.rotation.z = 0;
   c.ember.visible = c.ash.visible = false;
-  c.paper.material[2] = mTobacco; c.filter.material[2] = mFilter;
+  c.paper.visible = true;
+  c.paper.material = [mPaper, mPaper, mTobacco]; c.filter.material = [mFilter, mFilterEnd, mFilter];
+  c.emberMat.emissiveIntensity = 0;
+  c.lit = c.butt = c.free = false; c.burned = 0; c.offY = 0; c.lift = 0;
   c.g.visible = true;
 }
 cigs.forEach((c, i) => { placeHome(c); c.g.visible = i >= state.pulled; });
@@ -353,95 +358,191 @@ function stepParticles(dt) {
 const emberLight = new THREE.PointLight(0xff6a20, 0, 6, 2);
 scene.add(emberLight);
 
-/* ───────────── 꺼내기 · 불붙이기 ───────────── */
-let mode = 'idle';
-const current = () => cigs[state.pulled];
-
-let idleT = 0;
-function idleHint(dt) {
-  const c = current();
-  if (mode !== 'idle' || !c) return;
-  idleT += dt;
-  c.g.position.y = c.home.y + Math.max(0, Math.sin(idleT * 3)) * 0.18 * (state.log.length ? 0.5 : 1);
+/* ───────────── 뚜껑 · 담배 배치 ───────────── */
+const LID_OPEN = -1.95;
+let lidOpen = 0;            // 0 닫힘 ~ 1 열림 (앱을 열 때는 항상 닫힌 상태)
+let lidTween = null;
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function setRay(e) {
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+}
+function animateLid(to, dur = 380) {
+  const from = lidOpen;
+  const id = (lidTween = {});
+  if (to > from) navigator.vibrate?.(8);
+  return tween(dur, (k) => { if (lidTween === id) lidOpen = from + (to - from) * k; }, ease.out).then(updateHint);
 }
 
-async function pullOut(c) {
-  mode = 'anim';
-  $('#hint').classList.add('gone');
-  navigator.vibrate?.(15);
-  const y0 = c.g.position.y;
-  await tween(320, (k) => { c.g.position.y = y0 + (c.home.y + 9.2 - y0) * k; }, ease.out);
+let idleT = 0;
+function updateStack(dt) {
+  idleT += dt;
+  lidHinge.rotation.x = LID_OPEN * lidOpen;
+  const open = ease.inOut(Math.min(1, Math.max(0, (lidOpen - 0.25) / 0.75)));
+  cigs.forEach((c, i) => {
+    if (c.free) return;
+    if (i < state.pulled) { c.g.visible = false; return; }
+    c.g.visible = true;
+    c.offY *= Math.exp(-dt * 5);
+    const bob = !held && i === state.pulled && lidOpen > 0.99 ? Math.max(0, Math.sin(idleT * 3)) * 0.16 : 0;
+    c.g.position.set(c.home.x, c.closedY + (c.home.y - c.closedY) * open + c.offY + bob + (c.lift || 0), c.home.z);
+    c.g.rotation.copy(c.homeRot);
+  });
+}
 
-  // 화면 가운데로 눕히기
-  const from = c.g.position.clone();
-  const fromRot = c.g.rotation.clone();
-  const SC = 0.72;
-  const to = new THREE.Vector3(-LEN * SC * 0.5, 9.6, 2.6);
-  const toRot = new THREE.Euler(0.25, -0.12, -Math.PI / 2);
-  await tween(520, (k) => {
-    c.g.position.lerpVectors(from, to, k);
-    c.g.position.y += Math.sin(k * Math.PI) * 1.2;
-    c.g.rotation.set(
-      fromRot.x + (toRot.x - fromRot.x) * k,
-      fromRot.y + (toRot.y - fromRot.y) * k,
-      fromRot.z + (toRot.z - fromRot.z) * k,
-    );
-    c.g.scale.setScalar(1 + (SC - 1) * k);
-  }, ease.inOut);
+/* ───────────── 들고 있기 · 피우기 · 던지기 ───────────── */
+const BURN_TIME = +new URLSearchParams(location.search).get('burn') || 9;          // 꽁초가 될 때까지 (초)
+const HOLD_SCALE = 0.8;
+const GRIP = LEN - LF * 0.45; // 손가락이 잡는 위치 (필터 가운데)
+const holdPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.4);
+const finger = new THREE.Vector3();
+let held = null;
+const flying = [];
 
-  await burn(c);
-  state.pulled++;
+function fingerWorld(e) {
+  setRay(e);
+  raycaster.ray.intersectPlane(holdPlane, finger);
+  return finger;
+}
+
+function updateHint() {
+  let t;
+  if (held?.phase === 'lift') t = '↑ 계속 끌어올리기';
+  else if (held && held.butt) t = '꽁초를 휙 던져버리세요';
+  else if (held) t = '손을 떼면 떨어져요';
+  else if (lidOpen < 0.5) t = '뚜껑을 위로 밀어 열기';
+  else if (state.pulled >= CONFIG.cigsPerPack) t = '다 피웠어요 · 뚜껑만 열고 닫을 수 있어요';
+  else t = '↑ 한 개비 끌어올려 꺼내기';
+  $('#hint').textContent = t;
+}
+
+function ignite(c) {
+  c.lit = true;
+  c.burned = 0;
+  c.ember.visible = true;
+  c.ash.visible = true;
+  c.paper.material = [mPaper, mPaper, c.emberMat];
+  c.emberMat.color.set(0x2a0a00);
+  c.emberMat.emissiveIntensity = 3;
+  const tip = c.g.localToWorld(new THREE.Vector3(0, 0, 0));
+  for (let i = 0; i < 26; i++) spawn('spark', tip);
+  navigator.vibrate?.([30, 40, 30]);
+}
+
+function burnStep(c, dt, now) {
+  if (!c.lit) return;
+  c.burned = Math.min(LP - 0.08, c.burned + (LP / BURN_TIME) * dt);
+  c.paper.scale.y = Math.max(0.0001, 1 - c.burned / LP);
+  c.ember.position.y = c.burned + 0.02;
+  c.ash.position.y = c.burned - 0.02;
+  c.ash.scale.y = Math.min(1, c.burned / 0.5) * (0.5 + 0.5 * ((c.burned * 1.7) % 1));
+  const tp = c.g.localToWorld(new THREE.Vector3(0, c.burned, 0));
+  const flick = 2.4 + Math.sin(now / 45) * 0.5 + Math.random() * 0.5;
+  c.emberMat.emissiveIntensity = flick;
+  emberLight.position.copy(tp);
+  emberLight.intensity = flick * 4;
+  c.smokeAcc = (c.smokeAcc || 0) + dt * 14;
+  while (c.smokeAcc > 1) { c.smokeAcc--; spawn('smoke', tp); }
+  if (Math.random() < dt * 6) spawn('flake', tp);
+  if (Math.random() < dt * 3) spawn('spark', tp);
+  if (c.burned >= LP - 0.08) toButt(c, tp);
+}
+
+function toButt(c, tp) {
+  c.lit = false;
+  c.butt = true;
+  c.ember.visible = false;
+  c.ash.visible = false;
+  c.paper.visible = false;
+  c.filter.material = [mFilter, mFilterEnd, c.emberMat];
+  c.emberMat.emissiveIntensity = 0;
+  c.emberMat.color.set(0x1d1712);
+  // 구겨진 꽁초
+  c.filter.scale.set(0.9, 0.92, 0.78);
+  c.filter.rotation.z = 0.12;
+  for (let i = 0; i < 18; i++) spawn('flake', tp);
+  for (let i = 0; i < 4; i++) spawn('smoke', tp);
+  tween(500, (k) => { emberLight.intensity = 8 * (1 - k); });
+  if (held?.c === c) { held.butt = true; updateHint(); }
+  navigator.vibrate?.(20);
+}
+
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _off = new THREE.Vector3();
+function holdStep(dt, now) {
+  if (!held || held.phase !== 'hold') return;
+  const c = held.c;
+  // 손가락 속도로 살짝 기울이기
+  const s = held.samples;
+  let vx = 0;
+  if (s.length > 1) { const a = s[0], b = s[s.length - 1]; vx = (b.p.x - a.p.x) / Math.max(0.016, (b.t - a.t) / 1000); }
+  held.tilt += (THREE.MathUtils.clamp(vx * 0.02, -0.5, 0.5) - held.tilt) * Math.min(1, dt * 8);
+  _e.set(0.22, -0.15, -2.36 + held.tilt);
+  _q.setFromEuler(_e);
+  const k = 1 - Math.exp(-dt * 22);
+  c.g.quaternion.slerp(_q, k);
+  const sc = c.g.scale.x + (HOLD_SCALE - c.g.scale.x) * k;
+  c.g.scale.setScalar(sc);
+  _off.set(0, GRIP * sc, 0).applyQuaternion(c.g.quaternion);
+  c.g.position.lerp(_off.negate().add(held.target), k);
+  burnStep(c, dt, now);
+}
+
+function release() {
+  const c = held.c;
+  const s = held.samples.filter((x) => performance.now() - x.t < 110);
+  const v = new THREE.Vector3();
+  if (s.length > 1) {
+    const a = s[0], b = s[s.length - 1];
+    v.subVectors(b.p, a.p).divideScalar(Math.max(0.016, (b.t - a.t) / 1000));
+  }
+  const speed = Math.min(v.length(), 60);
+  v.setLength(speed);
+  if (c.butt) {
+    // 던진 방향 그대로 + 화면 안쪽(허공)으로
+    v.y += speed * 0.12;
+  } else {
+    // 그냥 툭 떨어짐
+    v.set(v.x * 0.3, Math.min(v.y, 0) * 0.3, 0);
+  }
+  const spin = new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(4 + speed * 0.6);
+  flying.push({ c, v, spin, age: 0, away: c.butt ? Math.min(1.6, 0.3 + speed / 30) : 0, s0: c.g.scale.x });
+  held = null;
+  charge();
+  updateHint();
+}
+
+function flyStep(dt, now) {
+  for (let i = flying.length - 1; i >= 0; i--) {
+    const f = flying[i];
+    f.age += dt;
+    f.v.y -= 32 * dt;                 // 중력
+    f.v.multiplyScalar(1 - 0.12 * dt); // 공기 저항
+    f.c.g.position.addScaledVector(f.v, dt);
+    f.c.g.rotation.x += f.spin.x * dt;
+    f.c.g.rotation.y += f.spin.y * dt;
+    f.c.g.rotation.z += f.spin.z * dt;
+    if (f.away) f.c.g.scale.setScalar(f.s0 * Math.exp(-f.age * f.away)); // 허공으로 멀어짐
+    if (f.c.lit) {
+      const tp = f.c.g.localToWorld(new THREE.Vector3(0, f.c.burned, 0));
+      emberLight.position.copy(tp);
+      if (Math.random() < dt * 30) spawn('spark', tp);
+      if (Math.random() < dt * 10) spawn('smoke', tp);
+    }
+    if (f.c.g.position.y < -25 || Math.abs(f.c.g.position.x) > 40 || f.age > 6) {
+      if (f.c.lit) tween(300, (k) => { emberLight.intensity *= 1 - k; });
+      f.c.g.visible = false;
+      flying.splice(i, 1);
+    }
+  }
+}
+
+function charge() {
   state.log.push(Date.now());
   save();
   showPrice();
   updateHud();
   notifySmoked();
-  idleT = 0;
-  mode = 'idle';
-}
-
-async function burn(c) {
-  const tipWorld = () => c.g.localToWorld(new THREE.Vector3(0, burned, 0));
-  let burned = 0;
-  // 점화
-  c.ember.visible = true;
-  c.ember.position.y = 0.07;
-  c.paper.material = [mPaper, mPaper, c.emberMat];
-  navigator.vibrate?.([30, 40, 30]);
-  for (let i = 0; i < 26; i++) spawn('spark', tipWorld());
-  await tween(180, (k) => { c.emberMat.emissiveIntensity = 3 * k; emberLight.intensity = 14 * k; emberLight.position.copy(tipWorld()); });
-
-  let smokeAcc = 0, flakeAcc = 0, last = performance.now();
-  c.ash.visible = true;
-  await tween(2300, (k) => {
-    const now = performance.now(); const dt = (now - last) / 1000; last = now;
-    burned = LEN * k;
-    c.paper.scale.y = Math.max(0.0001, 1 - burned / LP);
-    if (burned > LP) {
-      c.paper.visible = false;
-      c.filter.material = [mFilter, mFilterEnd, c.emberMat];
-      c.filter.scale.y = Math.max(0.0001, 1 - (burned - LP) / LF);
-    }
-    c.ember.position.y = burned + 0.02;
-    c.ash.position.y = burned - 0.02;
-    c.ash.scale.y = Math.min(1, burned / 0.5) * (0.6 + 0.4 * Math.abs(Math.sin(k * 9)));
-    const flick = 2.6 + Math.sin(now / 40) * 0.5 + Math.random() * 0.6;
-    c.emberMat.emissiveIntensity = flick;
-    const tp = tipWorld();
-    emberLight.position.copy(tp);
-    emberLight.intensity = flick * 5;
-    smokeAcc += dt * 26; flakeAcc += dt * 34;
-    while (smokeAcc > 1) { smokeAcc--; spawn('smoke', tp); }
-    while (flakeAcc > 1) { flakeAcc--; spawn('flake', tp); }
-    if (Math.random() < dt * 8) spawn('spark', tp);
-  }, ease.lin);
-  // 마지막 재가 흩어짐
-  const tp = tipWorld();
-  for (let i = 0; i < 40; i++) spawn('flake', tp);
-  for (let i = 0; i < 8; i++) spawn('smoke', tp);
-  c.g.visible = false;
-  c.paper.visible = true;
-  tween(300, (k) => { emberLight.intensity = 10 * (1 - k); });
 }
 
 function showPrice() {
@@ -454,45 +555,87 @@ function showPrice() {
 }
 
 /* 새 담뱃갑 */
-$('#newpack').addEventListener('click', async () => {
-  state.pulled = 0; save(); updateHud();
-  mode = 'anim';
-  cigs.forEach((c) => { placeHome(c); c.g.position.y += 12; });
-  await Promise.all(cigs.map((c, i) => wait(i * 35).then(() => {
-    const y0 = c.g.position.y;
-    return tween(500, (k) => { c.g.position.y = y0 + (c.home.y - y0) * k; }, ease.out);
-  })));
-  mode = 'idle';
+function refillPack() {
+  state.pulled = 0; save();
+  cigs.forEach((c, i) => {
+    if (flying.some((f) => f.c === c) || held?.c === c) return;
+    placeHome(c);
+    c.offY = 12 + i * 0.5;
+  });
+  if (lidOpen < 1) animateLid(1);
+  updateHud(); updateHint();
+}
+$('#newpack').addEventListener('click', refillPack);
+
+/* ───────────── 터치 ───────────── */
+let lidDrag = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (held || lidDrag) return;
+  canvas.setPointerCapture(e.pointerId);
+  setRay(e);
+  const onLid = raycaster.intersectObjects(lid.children, false).length > 0;
+  const c = cigs[state.pulled];
+  if (onLid || lidOpen < 0.98 || !c || flying.some((f) => f.c === c)) {
+    lidDrag = { id: e.pointerId, y: e.clientY, t: performance.now(), from: lidOpen };
+    lidTween = null;
+    return;
+  }
+  // 담배 끌어올리기 시작
+  c.free = true;
+  held = { id: e.pointerId, c, phase: 'lift', y: e.clientY, base: c.g.position.y, samples: [], tilt: 0, target: new THREE.Vector3() };
+  updateHint();
+  navigator.vibrate?.(10);
 });
 
-/* ───────────── 터치 · 드래그 ───────────── */
-let drag = null;
-canvas.addEventListener('pointerdown', (e) => {
-  if (mode !== 'idle' || !current()) return;
-  drag = { y: e.clientY, t: performance.now(), base: current().home.y };
-  mode = 'drag';
-  canvas.setPointerCapture(e.pointerId);
-});
 canvas.addEventListener('pointermove', (e) => {
-  if (!drag) return;
-  const up = Math.max(0, drag.y - e.clientY);
-  current().g.position.y = drag.base + Math.min(up / (innerHeight * 0.3), 1.2) * 5;
-});
-function endDrag(e) {
-  if (!drag) return;
-  const up = drag.y - e.clientY;
-  const quickTap = Math.abs(up) < 10 && performance.now() - drag.t < 350;
-  const c = current();
-  drag = null;
-  if (quickTap || up > innerHeight * 0.1) pullOut(c);
-  else {
-    mode = 'anim';
-    const y0 = c.g.position.y;
-    tween(250, (k) => { c.g.position.y = y0 + (c.home.y - y0) * k; }).then(() => { mode = 'idle'; });
+  if (lidDrag && e.pointerId === lidDrag.id) {
+    lidOpen = THREE.MathUtils.clamp(lidDrag.from + (lidDrag.y - e.clientY) / (innerHeight * 0.28), 0, 1);
+    return;
   }
+  if (!held || e.pointerId !== held.id) return;
+  const now = performance.now();
+  if (held.phase === 'lift') {
+    const up = Math.max(0, held.y - e.clientY);
+    held.c.g.position.y = held.base + (up / (innerHeight * 0.25)) * 7;
+    if (up > innerHeight * 0.2) {
+      // 갑에서 빠져나옴 → 손에 쥐고 불붙이기
+      held.phase = 'hold';
+      state.pulled++;
+      save();
+      held.target.copy(fingerWorld(e));
+      ignite(held.c);
+      updateHud(); updateHint();
+    }
+    return;
+  }
+  held.target.copy(fingerWorld(e));
+  held.samples.push({ t: now, p: held.target.clone() });
+  while (held.samples.length > 8) held.samples.shift();
+});
+
+function pointerEnd(e) {
+  if (lidDrag && e.pointerId === lidDrag.id) {
+    const tap = Math.abs(lidDrag.y - e.clientY) < 10 && performance.now() - lidDrag.t < 350;
+    const to = tap ? (lidDrag.from > 0.5 ? 0 : 1) : lidOpen > 0.5 ? 1 : 0;
+    lidDrag = null;
+    animateLid(to, 320);
+    return;
+  }
+  if (!held || e.pointerId !== held.id) return;
+  if (held.phase === 'lift') {
+    // 덜 뺐으면 다시 갑 속으로
+    const c = held.c;
+    held = null;
+    c.lift = c.g.position.y - (c.home.y);
+    c.free = false;
+    tween(220, (k) => { c.lift *= 1 - k; }).then(() => { c.lift = 0; });
+    updateHint();
+    return;
+  }
+  release();
 }
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerup', pointerEnd);
+canvas.addEventListener('pointercancel', pointerEnd);
 
 /* ───────────── 하늘 → 조명 ───────────── */
 startSky($('#sky'), (s) => {
@@ -516,7 +659,9 @@ function loop(now) {
     tw.fn(tw.e(k));
     if (k >= 1) { tweens.splice(i, 1); tw.res(); }
   }
-  idleHint(dt);
+  updateStack(dt);
+  holdStep(dt, now);
+  flyStep(dt, now);
   stepParticles(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
@@ -525,6 +670,7 @@ requestAnimationFrame(loop);
 
 /* ───────────── 첫 실행 · 설정 ───────────── */
 applySkin(state.skin);
+updateHint();
 $('#skinBtn').addEventListener('click', () => {
   applySkin(state.skin === 'icejack' ? 'default' : 'icejack');
   navigator.vibrate?.(10);
@@ -563,9 +709,8 @@ $('#testNotify').addEventListener('click', async (e) => {
 });
 $('#resetAll').addEventListener('click', () => {
   if (!confirm('기록을 모두 지울까요?')) return;
-  state.log = []; state.pulled = 0; save();
-  cigs.forEach(placeHome);
-  updateHud();
+  state.log = []; save();
+  refillPack();
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
